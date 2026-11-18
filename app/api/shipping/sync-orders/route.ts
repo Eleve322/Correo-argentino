@@ -5,7 +5,7 @@
 // ============================================================================
 
 import { NextResponse } from "next/server";
-import { importShipmentWithLabelFallback, buildShipmentRequest } from "@/lib/micorreo";
+import { importShipmentWithLabelFallback, buildShipmentRequest, parseShippingLine } from "@/lib/micorreo";
 import { fetchOrderBranches } from "@/lib/order-branches";
 import { shopifyAdminFetch, addOrderMetafield, updateOrderNote } from "@/lib/shopify-admin";
 
@@ -209,18 +209,10 @@ export async function POST(request: Request) {
       try {
         // Determine delivery type and agency from shipping line
         const shippingLine = order.shippingLines.edges[0]?.node;
-        const shippingTitle = shippingLine?.title?.toLowerCase() || "";
-        const shippingCode = shippingLine?.code || "";
-
-        const deliveryType: "D" | "S" = shippingTitle.includes("suc.") ? "S" : "D";
-
-        let agencyCode: string | undefined;
-        if (deliveryType === "S") {
-          const codeMatch = shippingCode.match(
-            /correo-argentino-sucursal-(?:clásico-|clasico-)?(.+)/i
-          );
-          agencyCode = codeMatch?.[1];
-        }
+        const { deliveryType, agencyCode } = parseShippingLine(
+          shippingLine?.title,
+          shippingLine?.code
+        );
 
         // Estimate weight from item count (fallback since we don't have grams in GraphQL easily)
         const totalItems = order.lineItems.edges.reduce(

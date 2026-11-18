@@ -5,7 +5,7 @@
 // ============================================================================
 
 import { NextResponse } from "next/server";
-import { importShipmentWithLabelFallback, buildShipmentRequest } from "@/lib/micorreo";
+import { importShipmentWithLabelFallback, buildShipmentRequest, parseShippingLine } from "@/lib/micorreo";
 import { fetchOrderBranchLabel } from "@/lib/order-branches";
 import {
   verifyShopifyWebhook,
@@ -82,17 +82,11 @@ export async function POST(request: Request) {
 
     // 6. Determine delivery type and agency code from shipping line
     const shippingLine = order.shipping_lines?.[0];
-    const shippingTitle = shippingLine?.title?.toLowerCase() || "";
-    const shippingCode = shippingLine?.code || "";
-    const deliveryType: "D" | "S" = shippingTitle.includes("suc.")
-      ? "S"
-      : "D";
-
-    // Extract agency code from service_code: "correo-argentino-sucursal-B0107" → "B0107"
-    let agencyCode: string | undefined;
+    const { deliveryType, agencyCode } = parseShippingLine(
+      shippingLine?.title,
+      shippingLine?.code
+    );
     if (deliveryType === "S") {
-      const codeMatch = shippingCode.match(/correo-argentino-sucursal-(?:clásico-|clasico-)?(.+)/i);
-      agencyCode = codeMatch?.[1];
       console.log(`📍 Branch pickup: agency code = ${agencyCode || "unknown"}`);
     }
 

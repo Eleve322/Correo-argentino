@@ -367,6 +367,23 @@ export async function importShipment(
 }
 
 /**
+ * Determina si el envío es a sucursal ("S") o a domicilio ("D") y el código
+ * de sucursal, a partir de la línea de envío del pedido de Shopify.
+ * Se basa en el código del envío (correo-argentino-sucursal-<código>), que no
+ * cambia aunque cambie el nombre visible. Se mantiene "suc." en el título para
+ * los pedidos viejos.
+ */
+export function parseShippingLine(
+  title: string | null | undefined,
+  code: string | null | undefined
+): { deliveryType: "D" | "S"; agencyCode?: string } {
+  const codeMatch = (code || "").match(/correo-argentino-sucursal-(?:clásico-|clasico-)?(.+)/i);
+  const agencyCode = codeMatch?.[1];
+  const isBranch = !!agencyCode || (title || "").toLowerCase().includes("suc.");
+  return isBranch ? { deliveryType: "S", agencyCode } : { deliveryType: "D" };
+}
+
+/**
  * Importa el envío; si MiCorreo lo rechaza y el número de orden lleva rótulo
  * de sucursal, reintenta una vez con el número de orden original (sin rótulo)
  * para que el envío nunca se pierda por culpa del rótulo.

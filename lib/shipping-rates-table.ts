@@ -158,7 +158,7 @@ export function getFixedRates(
       deliveryDays: homeRate.deliveryDays,
     },
     {
-      service: "RETIRO EN SUCURSAL — Correo Argentino",
+      service: "SUCURSAL CORREO ARGENTINO",
       serviceCode: "correo-argentino-sucursal",
       price: Math.round(homeRate.price * 0.75), // 25% cheaper for branch pickup
       deliveryDays: homeRate.deliveryDays,

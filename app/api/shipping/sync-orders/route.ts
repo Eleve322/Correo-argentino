@@ -9,6 +9,7 @@ import { importShipmentWithLabelFallback, buildShipmentRequest, parseShippingLin
 import { fetchOrderBranches } from "@/lib/order-branches";
 import { fetchShipmentParts } from "@/lib/order-split";
 import { branchColor } from "@/lib/branch-status";
+import { packageDimensions } from "@/lib/packages";
 import { shopifyAdminFetch, addOrderMetafield, updateOrderNote } from "@/lib/shopify-admin";
 
 interface SyncResult {
@@ -261,6 +262,7 @@ export async function POST(request: Request) {
               deliveryType,
               agencyCode,
               itemCount: part.itemCount,
+              dimensions: packageDimensions(part.items),
               orderLabel: part.label,
               orderPrefix: part.prefix,
               extOrderSuffix: part.extSuffix,
@@ -334,6 +336,7 @@ export async function POST(request: Request) {
           deliveryType,
           agencyCode,
           itemCount: totalItems,
+          dimensions: packageDimensions(order.lineItems.edges.map((li) => li.node)),
           orderLabel: branches.get(order.id)?.label ?? null,
         });
 

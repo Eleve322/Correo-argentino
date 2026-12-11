@@ -29,6 +29,8 @@ export interface ShipmentPart {
   declaredValue: number;
   itemCount: number;
   locations: string[];
+  /** Artículos de esta etiqueta (para elegir bolsa o caja) */
+  items: { title: string; quantity: number }[];
 }
 
 export interface FulfillmentOrderInput {
@@ -37,6 +39,7 @@ export interface FulfillmentOrderInput {
   lines: {
     lineItemId: string;
     lineItemQuantity: number;
+    title?: string;
     quantity: number;
     unitGrams: number | null;
     unitPrice: number;
@@ -88,7 +91,7 @@ export function buildShipmentParts(fulfillmentOrders: FulfillmentOrderInput[]): 
   const closed = usable.filter((fo) => fo.status === "CLOSED").reverse();
 
   const remaining = new Map<string, number>();
-  type Alloc = { grams: number; value: number; items: number };
+  type Alloc = { grams: number; value: number; items: number; lines: { title: string; quantity: number }[] };
   const byLocation = new Map<string, Alloc>();
 
   for (const fo of [...active, ...closed]) {
@@ -100,7 +103,8 @@ export function buildShipmentParts(fulfillmentOrders: FulfillmentOrderInput[]): 
       remaining.set(line.lineItemId, left - qty);
 
       const unitGrams = line.unitGrams && line.unitGrams > 0 ? line.unitGrams : DEFAULT_UNIT_GRAMS;
-      const a = byLocation.get(fo.locationName) ?? { grams: 0, value: 0, items: 0 };
+      const a = byLocation.get(fo.locationName) ?? { grams: 0, value: 0, items: 0, lines: [] };
+      a.lines.push({ title: line.title || "", quantity: qty });
       a.grams += unitGrams * qty;
       a.value += line.unitPrice * qty;
       a.items += qty;
@@ -125,6 +129,7 @@ export function buildShipmentParts(fulfillmentOrders: FulfillmentOrderInput[]): 
       declaredValue: Math.round(a.value * 100) / 100,
       itemCount: a.items,
       locations: [loc],
+      items: a.lines,
     });
   }
 
@@ -134,9 +139,14 @@ export function buildShipmentParts(fulfillmentOrders: FulfillmentOrderInput[]): 
     const sum = own.reduce(
       (acc, l) => {
         const a = byLocation.get(l)!;
-        return { grams: acc.grams + a.grams, value: acc.value + a.value, items: acc.items + a.items };
+        return {
+          grams: acc.grams + a.grams,
+          value: acc.value + a.value,
+          items: acc.items + a.items,
+          lines: [...acc.lines, ...a.lines],
+        };
       },
-      { grams: 0, value: 0, items: 0 }
+      { grams: 0, value: 0, items: 0, lines: [] as { title: string; quantity: number }[] }
     );
     parts.unshift({
       prefix: null,
@@ -146,6 +156,7 @@ export function buildShipmentParts(fulfillmentOrders: FulfillmentOrderInput[]): 
       declaredValue: Math.round(sum.value * 100) / 100,
       itemCount: sum.items,
       locations: own,
+      items: sum.lines,
     });
   }
 
@@ -169,7 +180,7 @@ export async function fetchShipmentParts(orderId: string | number): Promise<Ship
               edges { node {
                 totalQuantity
                 weight { unit value }
-                lineItem { id quantity originalUnitPriceSet { shopMoney { amount } } }
+                lineItem { id title quantity originalUnitPriceSet { shopMoney { amount } } }
               } }
             }
           } }
@@ -190,6 +201,7 @@ export async function fetchShipmentParts(orderId: string | number): Promise<Ship
                     weight: { unit: string; value: number } | null;
                     lineItem: {
                       id: string;
+                      title: string;
                       quantity: number;
                       originalUnitPriceSet: { shopMoney: { amount: string } };
                     };
@@ -211,6 +223,7 @@ export async function fetchShipmentParts(orderId: string | number): Promise<Ship
       lines: node.lineItems.edges.map(({ node: li }) => ({
         lineItemId: li.lineItem.id,
         lineItemQuantity: li.lineItem.quantity,
+        title: li.lineItem.title,
         quantity: li.totalQuantity,
         unitGrams: li.weight ? toGrams(li.weight.value, li.weight.unit) : null,
         unitPrice: parseFloat(li.lineItem.originalUnitPriceSet.shopMoney.amount) || 0,

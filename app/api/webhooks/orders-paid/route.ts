@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { importShipmentWithLabelFallback, buildShipmentRequest, parseShippingLine } from "@/lib/micorreo";
 import { fetchOrderBranchLabel } from "@/lib/order-branches";
 import { fetchShipmentParts } from "@/lib/order-split";
+import { packageDimensions } from "@/lib/packages";
 import {
   verifyShopifyWebhook,
   addOrderMetafield,
@@ -122,6 +123,7 @@ export async function POST(request: Request) {
           deliveryType,
           agencyCode,
           itemCount: part.itemCount,
+          dimensions: packageDimensions(part.items),
           orderLabel: part.label,
           orderPrefix: part.prefix,
           extOrderSuffix: part.extSuffix,
@@ -177,6 +179,7 @@ export async function POST(request: Request) {
       deliveryType,
       agencyCode,
       itemCount: totalItemCount,
+      dimensions: packageDimensions(order.line_items),
       orderLabel,
     });
 

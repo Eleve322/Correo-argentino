@@ -7,6 +7,7 @@
 import { NextResponse } from "next/server";
 import { importShipmentWithLabelFallback, buildShipmentRequest, parseShippingLine } from "@/lib/micorreo";
 import { fetchOrderBranchLabel } from "@/lib/order-branches";
+import { fetchShipmentParts } from "@/lib/order-split";
 import {
   verifyShopifyWebhook,
   addOrderMetafield,
@@ -90,24 +91,87 @@ export async function POST(request: Request) {
       console.log(`📍 Branch pickup: agency code = ${agencyCode || "unknown"}`);
     }
 
-    // 7. Build and import shipment to MiCorreo
-    // Rótulo de sucursal (VERDE/AMARILLO/ROJO) para el N° de orden visible.
+    // 7. Build and import shipment(s) to MiCorreo
+    const addr = order.shipping_address;
+    const recipient = {
+      name: `${addr.first_name} ${addr.last_name}`.trim(),
+      email: order.email || order.customer?.email,
+      phone: addr.phone || order.customer?.phone || "",
+      address1: addr.address1,
+      address2: addr.address2 || undefined,
+      city: addr.city,
+      provinceCode: addr.province_code,
+      zip: addr.zip,
+    };
+
+    // 7a. Si el pedido tiene productos de un proveedor ROJO, va una etiqueta
+    // por proveedor ("NTF #213284") y otra para nuestro depósito
+    // ("#213284 VERDE"), cada una con su peso. Si no, todo sigue igual.
+    const parts = await fetchShipmentParts(order.id);
+    if (parts) {
+      const done: string[] = [];
+      const failed: string[] = [];
+      let lastCreatedAt = "";
+      for (const part of parts) {
+        const shipmentData = buildShipmentRequest({
+          orderName: order.name,
+          orderId: String(order.id),
+          recipient,
+          weightGrams: part.weightGrams,
+          declaredValue: part.declaredValue,
+          deliveryType,
+          agencyCode,
+          itemCount: part.itemCount,
+          orderLabel: part.label,
+          orderPrefix: part.prefix,
+          extOrderSuffix: part.extSuffix,
+        });
+        try {
+          const result = await importShipmentWithLabelFallback(shipmentData, order.name);
+          done.push(shipmentData.extOrderId);
+          lastCreatedAt = result.createdAt;
+          console.log(`✅ Shipment imported: ${shipmentData.orderNumber} (${part.weightGrams} g)`);
+        } catch (err) {
+          failed.push(shipmentData.orderNumber || order.name);
+          console.error(`❌ Failed to import ${shipmentData.orderNumber}:`, err);
+        }
+      }
+
+      try {
+        if (done.length > 0) {
+          await addOrderMetafield(String(order.id), "correo_argentino", "shipment_id", done.join(","));
+        }
+        // Solo se marca como importado si salieron TODAS las etiquetas; si
+        // falta alguna, el pedido sigue en pendientes y la sincronización
+        // crea solo las que faltan.
+        if (failed.length === 0) {
+          await addOrderMetafield(String(order.id), "correo_argentino", "imported_at", lastCreatedAt);
+          const notePrefix = order.note ? `${order.note}\n` : "";
+          await updateOrderNote(
+            String(order.id),
+            `${notePrefix}📦 Correo Argentino - Envío importado (${lastCreatedAt}) - ${parts.length} etiquetas`
+          );
+        }
+      } catch (shopifyError) {
+        console.error("Failed to update Shopify order:", shopifyError);
+      }
+
+      return NextResponse.json({
+        status: failed.length === 0 ? "success" : "partial",
+        orderName: order.name,
+        imported: done,
+        failed,
+      });
+    }
+
+    // 7b. Pedido normal: una sola etiqueta, igual que siempre.
+    // Rótulo de sucursal (VERDE/AMARILLO) para el N° de orden visible.
     // Si no se puede leer, devuelve null y se importa igual que antes.
     const orderLabel = await fetchOrderBranchLabel(order.id);
-    const addr = order.shipping_address;
     const shipmentData = buildShipmentRequest({
       orderName: order.name,
       orderId: String(order.id),
-      recipient: {
-        name: `${addr.first_name} ${addr.last_name}`.trim(),
-        email: order.email || order.customer?.email,
-        phone: addr.phone || order.customer?.phone || "",
-        address1: addr.address1,
-        address2: addr.address2 || undefined,
-        city: addr.city,
-        provinceCode: addr.province_code,
-        zip: addr.zip,
-      },
+      recipient,
       weightGrams: Math.max(totalWeightGrams, 200),
       declaredValue: parseFloat(order.total_price),
       deliveryType,

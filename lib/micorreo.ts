@@ -938,6 +938,13 @@ export interface ShopifyToShipmentInput {
    * número de orden visible en MiCorreo; extOrderId no cambia.
    */
   orderLabel?: string | null;
+  /**
+   * Nombre del proveedor que va ADELANTE del número de orden visible
+   * ("NTF #213284"). Solo para etiquetas de proveedores rojos.
+   */
+  orderPrefix?: string | null;
+  /** Sufijo para extOrderId ("213284-NTF"), para que cada etiqueta sea única. */
+  extOrderSuffix?: string;
 }
 
 /**
@@ -987,8 +994,9 @@ export function buildShipmentRequest(
   );
 
   return {
-    extOrderId: input.orderName.replace("#", ""),
-    orderNumber: input.orderLabel ? `${input.orderName} ${input.orderLabel}` : input.orderName,
+    extOrderId:
+      input.orderName.replace("#", "") + (input.extOrderSuffix ? `-${input.extOrderSuffix}` : ""),
+    orderNumber: [input.orderPrefix, input.orderName, input.orderLabel].filter(Boolean).join(" "),
     sender: {
       name: process.env.SENDER_NAME || null,
       phone: process.env.SENDER_PHONE || null,

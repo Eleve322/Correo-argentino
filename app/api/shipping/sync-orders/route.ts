@@ -7,6 +7,8 @@
 import { NextResponse } from "next/server";
 import { importShipmentWithLabelFallback, buildShipmentRequest, parseShippingLine } from "@/lib/micorreo";
 import { fetchOrderBranches } from "@/lib/order-branches";
+import { fetchShipmentParts } from "@/lib/order-split";
+import { branchColor } from "@/lib/branch-status";
 import { shopifyAdminFetch, addOrderMetafield, updateOrderNote } from "@/lib/shopify-admin";
 
 interface SyncResult {
@@ -213,6 +215,97 @@ export async function POST(request: Request) {
           shippingLine?.title,
           shippingLine?.code
         );
+
+        // Proveedores ROJOS: una etiqueta por proveedor ("NTF #213284") y otra
+        // para nuestro depósito ("#213284 VERDE"), cada una con su peso real.
+        const branchNames = branches.get(order.id)?.names ?? [];
+        const parts = branchNames.some((n) => branchColor(n) === "ROJO")
+          ? await fetchShipmentParts(order.id)
+          : null;
+
+        if (parts) {
+          const addrS = order.shippingAddress;
+          const recipientS = {
+            name: addrS.phone
+              ? `${addrS.firstName} ${addrS.lastName} CEL ${addrS.phone}`.trim()
+              : `${addrS.firstName} ${addrS.lastName}`.trim(),
+            email: order.email,
+            phone: addrS.phone || "",
+            address1: addrS.address1,
+            address2: addrS.address2 || undefined,
+            city: addrS.city,
+            provinceCode: addrS.provinceCode,
+            zip: addrS.zip,
+          };
+          const numericIdS = order.id.split("/").pop() || "";
+          const baseName = order.name + orderSuffix + forceAppendedSuffix;
+
+          // Etiquetas ya creadas antes (si una falló, se crean solo las que faltan)
+          const previous = forceReimport
+            ? []
+            : (order.metafields.edges.find((mf) => mf.node.key === "shipment_id")?.node.value || "")
+                .split(",")
+                .map((v) => v.trim())
+                .filter(Boolean);
+          const done = [...previous];
+          let allOk = true;
+          let lastCreatedAt = "";
+
+          for (const part of parts) {
+            const shipmentData = buildShipmentRequest({
+              orderName: baseName,
+              orderId: numericIdS,
+              recipient: recipientS,
+              weightGrams: part.weightGrams,
+              declaredValue: part.declaredValue,
+              deliveryType,
+              agencyCode,
+              itemCount: part.itemCount,
+              orderLabel: part.label,
+              orderPrefix: part.prefix,
+              extOrderSuffix: part.extSuffix,
+            });
+            const shown = shipmentData.orderNumber || baseName;
+            if (previous.includes(shipmentData.extOrderId)) {
+              results.push({ orderName: shown, status: "skipped", reason: "Already imported" });
+              continue;
+            }
+            try {
+              const result = await importShipmentWithLabelFallback(shipmentData, baseName);
+              done.push(shipmentData.extOrderId);
+              lastCreatedAt = result.createdAt;
+              results.push({
+                orderName: shown,
+                status: "imported",
+                reason: `Imported at ${result.createdAt} (${part.weightGrams} g)`,
+              });
+            } catch (err) {
+              allOk = false;
+              results.push({
+                orderName: shown,
+                status: "error",
+                reason: err instanceof Error ? err.message : "Unknown error",
+              });
+            }
+          }
+
+          try {
+            if (done.length > previous.length) {
+              await addOrderMetafield(numericIdS, "correo_argentino", "shipment_id", done.join(","));
+            }
+            if (allOk && lastCreatedAt) {
+              await addOrderMetafield(numericIdS, "correo_argentino", "imported_at", lastCreatedAt);
+              const notePrefixS = order.note ? `${order.note}\n` : "";
+              await updateOrderNote(
+                numericIdS,
+                `${notePrefixS}📦 Correo Argentino - Envío importado (${lastCreatedAt}) - ${parts.length} etiquetas`
+              );
+            }
+          } catch {
+            // Non-critical
+          }
+          continue;
+        }
 
         // Estimate weight from item count (fallback since we don't have grams in GraphQL easily)
         const totalItems = order.lineItems.edges.reduce(

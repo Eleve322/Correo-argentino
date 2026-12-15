@@ -8,7 +8,8 @@ import { NextResponse } from "next/server";
 import { importShipmentWithLabelFallback, buildShipmentRequest, parseShippingLine } from "@/lib/micorreo";
 import { fetchOrderBranchLabel } from "@/lib/order-branches";
 import { fetchShipmentParts } from "@/lib/order-split";
-import { packageDimensions } from "@/lib/packages";
+import { packageDimensions, manualPackageItems } from "@/lib/packages";
+import { fetchOrderItems } from "@/lib/order-items";
 import {
   verifyShopifyWebhook,
   addOrderMetafield,
@@ -105,6 +106,23 @@ export async function POST(request: Request) {
       zip: addr.zip,
     };
 
+    // Artículos con su tipo de producto (para elegir bolsa o caja). Si la
+    // consulta falla, se usan los nombres del webhook.
+    const orderGid = `gid://shopify/Order/${order.id}`;
+    const typedItems =
+      (await fetchOrderItems([order.id])).get(orderGid) ??
+      order.line_items.map((li) => ({ lineItemId: "", title: li.title, quantity: li.quantity, productType: "" }));
+    const typeById = new Map(typedItems.map((i) => [i.lineItemId, i.productType]));
+
+    // Productos sin medida conocida (carpa, skate, etc.): no se crea sola.
+    // Queda en pendientes y se crea desde "Forzar sincronización" cargando
+    // largo, ancho y alto.
+    const manualItems = manualPackageItems(typedItems);
+    if (manualItems.length > 0) {
+      console.log(`📏 ${order.name}: medidas manuales (${manualItems.join(", ")}), no se importa automáticamente`);
+      return NextResponse.json({ status: "manual_dimensions", orderName: order.name, items: manualItems });
+    }
+
     // 7a. Si el pedido tiene productos de un proveedor ROJO, va una etiqueta
     // por proveedor ("NTF #213284") y otra para nuestro depósito
     // ("#213284 VERDE"), cada una con su peso. Si no, todo sigue igual.
@@ -123,7 +141,10 @@ export async function POST(request: Request) {
           deliveryType,
           agencyCode,
           itemCount: part.itemCount,
-          dimensions: packageDimensions(part.items),
+          dimensions:
+            packageDimensions(
+              part.items.map((i) => ({ ...i, productType: typeById.get(i.lineItemId) || "" }))
+            ) ?? undefined,
           orderLabel: part.label,
           orderPrefix: part.prefix,
           extOrderSuffix: part.extSuffix,
@@ -179,7 +200,7 @@ export async function POST(request: Request) {
       deliveryType,
       agencyCode,
       itemCount: totalItemCount,
-      dimensions: packageDimensions(order.line_items),
+      dimensions: packageDimensions(typedItems) ?? undefined,
       orderLabel,
     });
 

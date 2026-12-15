@@ -23,25 +23,34 @@ export const PACKAGES = {
 
 type Kind = "ZAPATILLA" | "ABRIGO" | "GORRA" | "LIVIANA";
 
+/**
+ * Cantidad de pares de zapatillas a partir de la cual se usa la caja grande.
+ * Con menos pares, las zapatillas van en la bolsa zapas con lo que sea que
+ * venga al lado (ojotas, buzos, remeras, etc.).
+ */
+export const PARES_PARA_CAJA_GRANDE = 2;
+
 function normalize(text: string): string {
-  return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
 function kindOf(title: string): Kind {
   const t = normalize(title);
-  if (/\b(zapatillas?|borcegos?|botin(es)?|botas?|ojotas?|sandalias?|zapatos?)\b/.test(t)) return "ZAPATILLA";
+  // Ojotas, hojotas y sandalias NO cuentan como zapatillas: van como algo chico.
+  if (/\b(h?ojotas?|sandalias?|chinelas?|pantuflas?)\b/.test(t)) return "LIVIANA";
+  if (/\b(zapatillas?|borcegos?|botin(es)?|botas?|zapatos?)\b/.test(t)) return "ZAPATILLA";
   if (/\b(buzos?|camperas?|sweaters?|sacos?|chalecos?|parkas?|mochilas?)\b/.test(t)) return "ABRIGO";
   if (/\b(gorras?|gorros?|pilusos?|sombreros?|viseras?)\b/.test(t)) return "GORRA";
   return "LIVIANA"; // remera, short, bermuda, pantalón, accesorios, etc.
 }
 
 /**
- * Tabla acordada:
- *   - Solo gorra(s)                                   → Caja gorra 20×20×20
- *   - 1 o 2 prendas livianas                          → Bolsa mediana 25×20×3
- *   - 3 o más prendas, o un buzo/campera              → Bolsa chica 27×17×4
- *   - 1 par de zapatillas (solo o con algo chico)     → Bolsa zapas 30×21×12
- *   - 2 o más pares, o mucho volumen                  → Caja grande 52×41×32
+ * Solo existen estos 5 paquetes; nunca se usa uno más grande de lo necesario:
+ *   - Zapatillas (aunque venga cualquier otra cosa al lado) → Bolsa zapas 30×21×12
+ *   - Muchos pares (PARES_PARA_CAJA_GRANDE o más)            → Caja grande 52×41×32
+ *   - Gorra(s), sin zapatillas                              → Caja gorra 20×20×20
+ *   - 1 o 2 prendas livianas                                → Bolsa mediana 25×20×3
+ *   - 3 o más prendas, o un buzo/campera                    → Bolsa chica 27×17×4
  */
 export function choosePackage(items: { title: string; quantity: number }[]): PackageSize {
   const count: Record<Kind, number> = { ZAPATILLA: 0, ABRIGO: 0, GORRA: 0, LIVIANA: 0 };
@@ -51,21 +60,9 @@ export function choosePackage(items: { title: string; quantity: number }[]): Pac
   }
   const { ZAPATILLA: shoes, ABRIGO: coats, GORRA: caps, LIVIANA: light } = count;
 
-  if (shoes >= 2) return PACKAGES.CAJA_GRANDE;
-  if (shoes === 1) {
-    // "Algo chico" = como mucho una prenda liviana
-    return coats === 0 && caps === 0 && light <= 1 ? PACKAGES.BOLSA_ZAPAS : PACKAGES.CAJA_GRANDE;
-  }
-
-  if (caps > 0) {
-    if (coats === 0 && light === 0 && caps <= 3) return PACKAGES.CAJA_GORRA;
-    if (coats === 0 && light <= 1 && caps <= 2) return PACKAGES.CAJA_GORRA;
-    return PACKAGES.CAJA_GRANDE;
-  }
-
-  // Solo ropa: un buzo/campera ocupa como tres prendas livianas
-  const volume = light + coats * 3;
-  if (volume > 8) return PACKAGES.CAJA_GRANDE;
+  if (shoes >= PARES_PARA_CAJA_GRANDE) return PACKAGES.CAJA_GRANDE;
+  if (shoes > 0) return PACKAGES.BOLSA_ZAPAS;
+  if (caps > 0) return PACKAGES.CAJA_GORRA;
   if (coats > 0 || light >= 3) return PACKAGES.BOLSA_CHICA;
   return PACKAGES.BOLSA_MEDIANA;
 }

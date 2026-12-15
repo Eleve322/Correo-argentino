@@ -30,7 +30,7 @@ export interface ShipmentPart {
   itemCount: number;
   locations: string[];
   /** Artículos de esta etiqueta (para elegir bolsa o caja) */
-  items: { title: string; quantity: number }[];
+  items: { lineItemId: string; title: string; quantity: number; productType?: string }[];
 }
 
 export interface FulfillmentOrderInput {
@@ -91,7 +91,8 @@ export function buildShipmentParts(fulfillmentOrders: FulfillmentOrderInput[]): 
   const closed = usable.filter((fo) => fo.status === "CLOSED").reverse();
 
   const remaining = new Map<string, number>();
-  type Alloc = { grams: number; value: number; items: number; lines: { title: string; quantity: number }[] };
+  type Line = { lineItemId: string; title: string; quantity: number };
+  type Alloc = { grams: number; value: number; items: number; lines: Line[] };
   const byLocation = new Map<string, Alloc>();
 
   for (const fo of [...active, ...closed]) {
@@ -104,7 +105,7 @@ export function buildShipmentParts(fulfillmentOrders: FulfillmentOrderInput[]): 
 
       const unitGrams = line.unitGrams && line.unitGrams > 0 ? line.unitGrams : DEFAULT_UNIT_GRAMS;
       const a = byLocation.get(fo.locationName) ?? { grams: 0, value: 0, items: 0, lines: [] };
-      a.lines.push({ title: line.title || "", quantity: qty });
+      a.lines.push({ lineItemId: line.lineItemId, title: line.title || "", quantity: qty });
       a.grams += unitGrams * qty;
       a.value += line.unitPrice * qty;
       a.items += qty;
@@ -146,7 +147,7 @@ export function buildShipmentParts(fulfillmentOrders: FulfillmentOrderInput[]): 
           lines: [...acc.lines, ...a.lines],
         };
       },
-      { grams: 0, value: 0, items: 0, lines: [] as { title: string; quantity: number }[] }
+      { grams: 0, value: 0, items: 0, lines: [] as Line[] }
     );
     parts.unshift({
       prefix: null,

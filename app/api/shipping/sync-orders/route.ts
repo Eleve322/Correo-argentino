@@ -9,7 +9,8 @@ import { importShipmentWithLabelFallback, buildShipmentRequest, parseShippingLin
 import { fetchOrderBranches } from "@/lib/order-branches";
 import { fetchShipmentParts } from "@/lib/order-split";
 import { branchColor } from "@/lib/branch-status";
-import { packageDimensions } from "@/lib/packages";
+import { packageDimensions, manualPackageItems, parseManualDimensions } from "@/lib/packages";
+import { fetchOrderItems } from "@/lib/order-items";
 import { shopifyAdminFetch, addOrderMetafield, updateOrderNote } from "@/lib/shopify-admin";
 
 interface SyncResult {
@@ -25,6 +26,8 @@ export async function POST(request: Request) {
     const forceReimport = body.force === true;
     const selectedOrderIds: string[] | undefined = body.orderIds;
     const exactOrderNameInput: string | undefined = body.exactOrderName;
+    // Medidas cargadas a mano (cm) para productos sin medida conocida
+    const manualDims = parseManualDimensions(body.manualDimensions);
     let exactOrderName = exactOrderNameInput;
     let orderSuffix = "";
     if (exactOrderNameInput && exactOrderNameInput.includes("-")) {
@@ -163,6 +166,10 @@ export async function POST(request: Request) {
     // Rótulos de sucursal (VERDE/AMARILLO/ROJO) para el N° de orden visible.
     // Si falla, el mapa queda vacío y se importa igual que antes.
     const branches = await fetchOrderBranches(ordersToSync.map((o) => o.id));
+    // Artículos con su tipo de producto (para elegir bolsa o caja)
+    const itemsByOrder = await fetchOrderItems(ordersToSync.map((o) => o.id));
+    const manualMessage = (names: string[]) =>
+      `📏 Medidas manuales (${names.join(", ")}): cargá largo, ancho y alto en "Forzar sincronización".`;
 
     for (const order of ordersToSync) {
       // Skip ON_HOLD orders
@@ -253,6 +260,20 @@ export async function POST(request: Request) {
           let lastCreatedAt = "";
 
           for (const part of parts) {
+            const typeById = new Map(
+              (itemsByOrder.get(order.id) ?? []).map((i) => [i.lineItemId, i.productType])
+            );
+            const partItems = part.items.map((i) => ({ ...i, productType: typeById.get(i.lineItemId) || "" }));
+            const partDims = packageDimensions(partItems) ?? manualDims;
+            if (!partDims) {
+              allOk = false;
+              results.push({
+                orderName: [part.prefix, baseName, part.label].filter(Boolean).join(" "),
+                status: "error",
+                reason: manualMessage(manualPackageItems(partItems)),
+              });
+              continue;
+            }
             const shipmentData = buildShipmentRequest({
               orderName: baseName,
               orderId: numericIdS,
@@ -262,7 +283,7 @@ export async function POST(request: Request) {
               deliveryType,
               agencyCode,
               itemCount: part.itemCount,
-              dimensions: packageDimensions(part.items),
+              dimensions: partDims,
               orderLabel: part.label,
               orderPrefix: part.prefix,
               extOrderSuffix: part.extSuffix,
@@ -309,6 +330,21 @@ export async function POST(request: Request) {
           continue;
         }
 
+        // Paquete según el contenido; si hay productos sin medida conocida y
+        // no se cargaron medidas a mano, no se crea la etiqueta.
+        const orderItems =
+          itemsByOrder.get(order.id) ??
+          order.lineItems.edges.map((li) => ({ lineItemId: "", title: li.node.title, quantity: li.node.quantity, productType: "" }));
+        const orderDims = packageDimensions(orderItems) ?? manualDims;
+        if (!orderDims) {
+          results.push({
+            orderName: order.name,
+            status: "error",
+            reason: manualMessage(manualPackageItems(orderItems)),
+          });
+          continue;
+        }
+
         // Estimate weight from item count (fallback since we don't have grams in GraphQL easily)
         const totalItems = order.lineItems.edges.reduce(
           (sum, li) => sum + li.node.quantity,
@@ -336,7 +372,7 @@ export async function POST(request: Request) {
           deliveryType,
           agencyCode,
           itemCount: totalItems,
-          dimensions: packageDimensions(order.lineItems.edges.map((li) => li.node)),
+          dimensions: orderDims,
           orderLabel: branches.get(order.id)?.label ?? null,
         });
 

@@ -6,6 +6,8 @@
 import { NextResponse } from "next/server";
 import { shopifyAdminFetch } from "@/lib/shopify-admin";
 import { fetchOrderBranches } from "@/lib/order-branches";
+import { fetchOrderItems } from "@/lib/order-items";
+import { manualPackageItems } from "@/lib/packages";
 
 export interface PendingOrder {
   id: string;        // Shopify GID
@@ -24,6 +26,8 @@ export interface PendingOrder {
   /** VERDE / AMARILLO / ROJO / "ROJO + VERDE" / SIN CLASIFICAR (solo informativo) */
   branchLabel?: string | null;
   branchNames?: string[];
+  /** Productos sin medida conocida (carpa, skate...): la etiqueta se crea a mano */
+  manualItems?: string[];
 }
 
 export async function GET(request: Request) {
@@ -143,6 +147,14 @@ export async function GET(request: Request) {
       if (!info) continue;
       o.branchNames = info.names;
       o.branchLabel = info.label;
+    }
+
+    const items = await fetchOrderItems(unsyncedOnly.map((o) => o.id));
+    for (const o of unsyncedOnly) {
+      const list = items.get(o.id);
+      if (!list) continue;
+      const manual = manualPackageItems(list);
+      if (manual.length > 0) o.manualItems = manual;
     }
 
     return NextResponse.json({

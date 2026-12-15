@@ -37,6 +37,7 @@ type PendingOrder = {
   syncedAt?: string;
   branchLabel?: string | null;
   branchNames?: string[];
+  manualItems?: string[];
 };
 
 function branchBadgeColors(label: string): { bg: string; fg: string } {
@@ -63,6 +64,7 @@ export default function Dashboard() {
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
 
   const [forceSyncInput, setForceSyncInput] = useState("");
+  const [manualDims, setManualDims] = useState({ length: "", width: "", height: "" });
   const [forceSyncStatus, setForceSyncStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [forceSyncResult, setForceSyncResult] = useState<SyncResult | null>(null);
 
@@ -150,7 +152,13 @@ export default function Dashboard() {
       const res = await fetch("/api/shipping/sync-orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ exactOrderName: cleaned, force: true }),
+        body: JSON.stringify({
+          exactOrderName: cleaned,
+          force: true,
+          ...(manualDims.length && manualDims.width && manualDims.height
+            ? { manualDimensions: manualDims }
+            : {}),
+        }),
       });
       const data = await res.json();
       setForceSyncResult(data);
@@ -268,6 +276,24 @@ export default function Dashboard() {
             >
               {forceSyncStatus === "loading" ? "Procesando..." : "Forzar importación"}
             </button>
+          </div>
+
+          <p style={{ ...styles.cardDesc, marginTop: "12px", marginBottom: "6px" }}>
+            📏 Medidas del paquete en cm (opcional). Solo para productos sin medida conocida: carpas,
+            skates, rollers, cascos, bolsas de dormir, etc.
+          </p>
+          <div style={styles.inputRow}>
+            {(["length", "width", "height"] as const).map((k) => (
+              <input
+                key={k}
+                type="number"
+                min={1}
+                placeholder={k === "length" ? "Largo" : k === "width" ? "Ancho" : "Alto"}
+                value={manualDims[k]}
+                onChange={(e) => setManualDims({ ...manualDims, [k]: e.target.value })}
+                style={{ ...styles.input, flex: 1, minWidth: 0 }}
+              />
+            ))}
           </div>
 
           {forceSyncStatus === "success" && forceSyncResult && !forceSyncResult.error && (
@@ -454,6 +480,22 @@ export default function Dashboard() {
                               }}
                             >
                               {order.branchLabel}
+                            </span>
+                          )}
+                          {order.manualItems && order.manualItems.length > 0 && (
+                            <span
+                              title={`Sin medida conocida: ${order.manualItems.join(" · ")}. Creala desde "Forzar sincronización" cargando largo, ancho y alto.`}
+                              style={{
+                                marginLeft: "8px",
+                                padding: "2px 8px",
+                                borderRadius: "6px",
+                                fontSize: "11px",
+                                fontWeight: 700,
+                                backgroundColor: "#1f3a5a",
+                                color: "#8cc4ff",
+                              }}
+                            >
+                              📏 MEDIDAS MANUALES
                             </span>
                           )}
                         </span>

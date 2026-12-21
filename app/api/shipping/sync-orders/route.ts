@@ -77,6 +77,7 @@ export async function POST(request: Request) {
               edges {
                 node {
                   title
+                  vendor
                   quantity
                   originalUnitPriceSet { shopMoney { amount } }
                 }
@@ -117,6 +118,7 @@ export async function POST(request: Request) {
           edges: {
             node: {
               title: string;
+              vendor: string | null;
               quantity: number;
               originalUnitPriceSet: { shopMoney: { amount: string } };
             };

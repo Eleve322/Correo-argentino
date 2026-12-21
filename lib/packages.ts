@@ -17,11 +17,18 @@ export const PACKAGES = {
   BOLSA_MEDIANA: { name: "Bolsa mediana", length: 25, width: 20, height: 3 },
   BOLSA_CHICA: { name: "Bolsa chica", length: 27, width: 17, height: 4 },
   BOLSA_ZAPAS: { name: "Bolsa zapas", length: 30, width: 21, height: 12 },
+  CAJA_DOS_PARES: { name: "Caja dos pares", length: 30, width: 23, height: 25 },
   CAJA_GORRA: { name: "Caja gorra", length: 20, width: 20, height: 20 },
   CAJA_GRANDE: { name: "Caja grande", length: 52, width: 41, height: 32 },
 } satisfies Record<string, PackageSize>;
 
 type Kind = "ZAPATILLA" | "ABRIGO" | "GORRA" | "LIVIANA";
+
+export interface PackageItem {
+  title: string;
+  quantity: number;
+  vendor?: string | null;
+}
 
 function normalize(text: string): string {
   return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -41,16 +48,25 @@ function kindOf(title: string): Kind {
  *   - 1 o 2 prendas livianas                          → Bolsa mediana 25×20×3
  *   - 3 o más prendas, o un buzo/campera              → Bolsa chica 27×17×4
  *   - 1 par de zapatillas (solo o con algo chico)     → Bolsa zapas 30×21×12
- *   - 2 o más pares, o mucho volumen                  → Caja grande 52×41×32
+ *   - Solo 2 pares, salvo que ambos sean Timberland   → Caja dos pares 30×23×25
+ *   - 2 Timberland, 2 pares con extras, 3+ o volumen  → Caja grande 52×41×32
  */
-export function choosePackage(items: { title: string; quantity: number }[]): PackageSize {
+export function choosePackage(items: PackageItem[]): PackageSize {
   const count: Record<Kind, number> = { ZAPATILLA: 0, ABRIGO: 0, GORRA: 0, LIVIANA: 0 };
+  let timberlandPairs = 0;
   for (const item of items) {
     const qty = Math.max(0, item.quantity || 0);
-    count[kindOf(item.title || "")] += qty;
+    const kind = kindOf(item.title || "");
+    count[kind] += qty;
+    if (kind === "ZAPATILLA" && /\btimberland\b/i.test(`${item.title} ${item.vendor ?? ""}`)) {
+      timberlandPairs += qty;
+    }
   }
   const { ZAPATILLA: shoes, ABRIGO: coats, GORRA: caps, LIVIANA: light } = count;
 
+  if (shoes === 2 && timberlandPairs < 2 && coats + caps + light === 0) {
+    return PACKAGES.CAJA_DOS_PARES;
+  }
   if (shoes >= 2) return PACKAGES.CAJA_GRANDE;
   if (shoes === 1) {
     // "Algo chico" = como mucho una prenda liviana
@@ -71,7 +87,7 @@ export function choosePackage(items: { title: string; quantity: number }[]): Pac
 }
 
 /** Para pasar a buildShipmentRequest como `dimensions`. */
-export function packageDimensions(items: { title: string; quantity: number }[]) {
+export function packageDimensions(items: PackageItem[]) {
   const p = choosePackage(items);
   return { length: p.length, width: p.width, height: p.height };
 }

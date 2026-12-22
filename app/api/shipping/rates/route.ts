@@ -6,7 +6,7 @@
 
 import { NextResponse } from "next/server";
 import { getRates, getAgencies } from "@/lib/micorreo";
-import { getFixedRates } from "@/lib/shipping-rates-table";
+import { getFixedRates, withFallbackMinimum } from "@/lib/shipping-rates-table";
 import type {
   ShopifyCarrierRequest,
   ShopifyCarrierResponse,
@@ -71,7 +71,7 @@ function findClosestAgencies(
 
   // Score each agency by how many leading digits match
   const scored = agencies
-    .filter((a) => a.status === "ACTIVE")
+    .filter((a) => a.status === "ACTIVE" && a.code?.trim() && a.name?.trim())
     .map((a) => {
       const agencyZip = a.location?.address?.postalCode?.replace(/\D/g, "") || "";
       let matchLen = 0;
@@ -220,6 +220,7 @@ export async function POST(request: Request) {
 
         // Build Shopify rates — Clásico only (no Express)
         for (const rate of miCorreoRates) {
+          if (!Number.isFinite(rate.price) || rate.price < 0) continue;
           const isExpress = rate.productName?.toLowerCase().includes("expres");
 
           // Skip Express rates
@@ -250,13 +251,13 @@ export async function POST(request: Request) {
               });
             }
           } else {
-            // No agencies found: generic branch rate
+            // No agencies found: keep pickup explicit and apply the fallback minimum.
             rates.push({
               service_name: `SUCURSAL CORREO ARGENTINO`,
               service_code: `correo-argentino-sucursal`,
-              total_price: priceInCents,
+              total_price: Math.round(withFallbackMinimum(rate.price) * 100),
               currency: currency || "ARS",
-              description: timeDesc,
+              description: `Sucursal a confirmar · ${timeDesc}`,
             });
           }
         }

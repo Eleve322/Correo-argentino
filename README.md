@@ -1,5 +1,31 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Sincronización programada
+
+En Vercel, `vercel.json` invoca `/api/cron/sync-orders` cada 10 minutos.
+La función requiere `CRON_SECRET` en el entorno de producción. Vercel envía
+ese valor como token Bearer. Sin el secreto, la ruta responde 503.
+Los intervalos de 10 minutos requieren Vercel Pro o Enterprise.
+
+La tarea revisa pedidos pagados y sin preparar de Correo Argentino. Importa
+únicamente los que tienen dirección y sucursales verificadas, desde
+`AUTO_SYNC_START_AT` o, por defecto, desde el inicio de esta implementación.
+Los anteriores quedan para revisión manual. Se omiten pedidos con importación,
+identificador de envío o reserva existente. Una reserva persiste ante errores
+o resultados inciertos para evitar duplicados. Revisar el envío en MiCorreo
+antes de eliminar una reserva manualmente. El webhook comparte la reserva.
+
+`AUTO_SYNC_ENABLED=false` pausa las importaciones. Cada ejecución intenta
+hasta 10 pedidos. Los recuentos y las excepciones se consultan en los logs de
+la función. Una respuesta con `truncated: true` indica que queda trabajo.
+
+La API documentada de MiCorreo permite cotizar e importar. El pago, la
+descarga de PDF pagados y los comentarios con archivos en la cronología de
+Shopify requieren el portal y siguen siendo manuales. La tarea no realiza
+pagos, no regenera envíos y no prepara ni notifica pedidos.
+
+Para pruebas locales, ejecutar `npm test` y `npx tsc --noEmit`.
+
 ## Getting Started
 
 First, run the development server:

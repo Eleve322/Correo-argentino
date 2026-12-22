@@ -9,6 +9,7 @@ import { importShipmentWithLabelFallback, buildShipmentRequest, parseShippingLin
 import { fetchOrderBranchLabel } from "@/lib/order-branches";
 import { fetchShipmentParts } from "@/lib/order-split";
 import { packageDimensions } from "@/lib/packages";
+import { claimUnimportedOrder } from "@/lib/shipment-claim";
 import {
   verifyShopifyWebhook,
   addOrderMetafield,
@@ -70,6 +71,12 @@ export async function POST(request: Request) {
         status: "error",
         reason: "No shipping address",
       });
+    }
+
+    // Comparte la reserva con la sincronización programada y los reintentos.
+    // Si ya existe, cualquier resultado incierto requiere revisión.
+    if (!await claimUnimportedOrder(String(order.id), "webhook")) {
+      return NextResponse.json({ status: "skipped", reason: "Already imported or reserved" });
     }
 
     // 5. Calculate total weight and item count

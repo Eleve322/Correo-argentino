@@ -14,6 +14,13 @@ interface RateZone {
   deliveryDays: string;
 }
 
+/** Minimum checkout quote when a live rate or a specific branch is unavailable. */
+export const MIN_FALLBACK_RATE_ARS = 9000;
+
+export function withFallbackMinimum(price: number): number {
+  return Math.max(MIN_FALLBACK_RATE_ARS, price);
+}
+
 /**
  * Shipping zones based on Argentine postal code ranges.
  * Zone 0: CABA
@@ -154,13 +161,13 @@ export function getFixedRates(
     {
       service: "ENVÍO A DOMICILIO — Correo Argentino",
       serviceCode: "correo-argentino-domicilio",
-      price: homeRate.price,
+      price: withFallbackMinimum(homeRate.price),
       deliveryDays: homeRate.deliveryDays,
     },
     {
       service: "SUCURSAL CORREO ARGENTINO",
       serviceCode: "correo-argentino-sucursal",
-      price: Math.round(homeRate.price * 0.75), // 25% cheaper for branch pickup
+      price: withFallbackMinimum(Math.round(homeRate.price * 0.75)),
       deliveryDays: homeRate.deliveryDays,
     },
   ];

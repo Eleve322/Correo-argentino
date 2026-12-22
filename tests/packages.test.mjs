@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { packageDimensions } from "../lib/packages.ts";
+import packages from "../lib/packages.ts";
+const { packageDimensions } = packages;
 
 const item = (title, quantity = 1, vendor) => ({ title, quantity, vendor });
 const twoPairs = { length: 30, width: 23, height: 25 };

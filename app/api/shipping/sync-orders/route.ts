@@ -23,6 +23,7 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => ({}));
     const daysBack = body.daysBack || 1;
     const forceReimport = body.force === true;
+    const requireVerifiedBranches = body.requireVerifiedBranches === true;
     const selectedOrderIds: string[] | undefined = body.orderIds;
     const exactOrderNameInput: string | undefined = body.exactOrderName;
     let exactOrderName = exactOrderNameInput;
@@ -54,6 +55,9 @@ export async function POST(request: Request) {
             name
             email
             createdAt
+            closed
+            cancelledAt
+            displayFinancialStatus
             displayFulfillmentStatus
             totalPriceSet { shopMoney { amount } }
             note
@@ -99,6 +103,9 @@ export async function POST(request: Request) {
         name: string;
         email: string;
         createdAt: string;
+        closed: boolean;
+        cancelledAt: string | null;
+        displayFinancialStatus: string;
         displayFulfillmentStatus: string;
         totalPriceSet: { shopMoney: { amount: string } };
         note: string | null;
@@ -141,8 +148,7 @@ export async function POST(request: Request) {
       ? "#" + exactOrderName.trim().replace(/^#/, "")
       : null;
     const caOrders = allOrders.filter(
-      (order) =>
-        (forcedName !== null && order.name === forcedName) ||
+      (order) => forcedName !== null ? order.name === forcedName :
         order.shippingLines.edges.some(
           (sl) =>
             sl.node.title.toLowerCase().includes("correo") ||
@@ -175,7 +181,12 @@ export async function POST(request: Request) {
       }
 
       // Check if already imported via metafield (skip if force=true)
-      const financialStatus = (order as any).displayFinancialStatus || "";
+      const financialStatus = order.displayFinancialStatus || "";
+      if (requireVerifiedBranches && (order.closed || order.cancelledAt ||
+          financialStatus !== "PAID" || fulfillmentStatus !== "UNFULFILLED")) {
+        results.push({ orderName: order.name, status: "skipped", reason: "Order status changed" });
+        continue;
+      }
       if (exactOrderNameInput && (financialStatus === "PENDING" || financialStatus === "PARTIALLY_PAID")) {
         results.push({ orderName: order.name, status: "error", reason: "Pedido pendiente de pago" });
         continue;
@@ -212,6 +223,12 @@ export async function POST(request: Request) {
       }
 
       try {
+        const branchInfo = branches.get(order.id);
+        if (requireVerifiedBranches && (!branchInfo?.names.length ||
+            !branchInfo.label || branchInfo.label === "SIN CLASIFICAR")) {
+          results.push({ orderName: order.name, status: "skipped", reason: "Branch needs review" });
+          continue;
+        }
         // Determine delivery type and agency from shipping line
         const shippingLine = order.shippingLines.edges[0]?.node;
         const { deliveryType, agencyCode } = parseShippingLine(
@@ -225,6 +242,10 @@ export async function POST(request: Request) {
         const parts = branchNames.some((n) => branchColor(n) === "ROJO")
           ? await fetchShipmentParts(order.id)
           : null;
+        if (requireVerifiedBranches && branchNames.some((n) => branchColor(n) === "ROJO") && !parts) {
+          results.push({ orderName: order.name, status: "skipped", reason: "Red shipment split needs review" });
+          continue;
+        }
 
         if (parts) {
           const addrS = order.shippingAddress;

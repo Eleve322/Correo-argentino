@@ -7,6 +7,7 @@ const medium = { length: 25, width: 20, height: 3 };
 const small = { length: 27, width: 17, height: 4 };
 const single = { length: 30, width: 21, height: 12 };
 const twoPairs = { length: 30, width: 23, height: 25 };
+const threePairs = { length: 40, width: 23, height: 25 };
 const fourPairs = { length: 50, width: 40, height: 20 };
 const large = { length: 52, width: 41, height: 32 };
 const cap = { length: 20, width: 20, height: 20 };
@@ -55,7 +56,10 @@ for (const [name, items, expected] of [
   ["dos pares con abrigo", [sneaker, sneaker, item("Buzo")], twoPairs],
   ["dos Timberland de una línea", [item("Botas TIMBERLAND", 2)], fourPairs],
   ["dos Timberland por título y proveedor", [boot, item("Zapatillas de cuero", 1, "Timberland")], fourPairs],
-  ["tres pares", [item("Zapatillas Reebok", 3)], fourPairs],
+  ["tres pares", [item("Zapatillas Reebok", 3)], threePairs],
+  ["tres Converse distintas + medias", [item("Zapatillas Converse Chuck"), item("Zapatillas Converse Run Star"), item("Zapatillas Converse One Star"), item("Medias")], threePairs],
+  ["tres pares con dos Timberland", [item("Botas Timberland", 2), sneaker], fourPairs],
+  ["cuatro pares", [item("Zapatillas Converse", 4)], fourPairs],
   ["cinco pares", [item("Zapatillas Reebok", 5)], large],
   // Accesorios chicos no cambian el paquete
   ["dos remeras + medias + billetera", [item("Remera", 2), item("Medias Pack x3"), item("Billetera Vans")], medium],

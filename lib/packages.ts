@@ -18,6 +18,7 @@ export const PACKAGES = {
   BOLSA_CHICA: { name: "Bolsa chica", length: 27, width: 17, height: 4 },
   BOLSA_ZAPAS: { name: "Bolsa zapas", length: 30, width: 21, height: 12 },
   CAJA_DOS_PARES: { name: "Caja dos pares", length: 30, width: 23, height: 25 },
+  CAJA_TRES_PARES: { name: "Caja tres pares", length: 40, width: 23, height: 25 },
   CAJA_CUATRO_PARES: { name: "Caja cuatro pares", length: 50, width: 40, height: 20 },
   CAJA_GORRA: { name: "Caja gorra", length: 20, width: 20, height: 20 },
   CAJA_GRANDE: { name: "Caja grande", length: 52, width: 41, height: 32 },
@@ -71,7 +72,8 @@ export function manualPackageItems(items: PackageItem[]): string[] {
  * esa etiqueta no se crea sola, hay que cargar las medidas a mano.
  *   - 1 par de zapatillas, con lo que venga al lado     → Bolsa zapas 30×21×12
  *   - 2 pares (salvo dos Timberland)                    → Caja dos pares 30×23×25
- *   - 3 o 4 pares, o dos Timberland                     → Caja cuatro pares 50×40×20
+ *   - 3 pares (salvo dos o más Timberland)              → Caja tres pares 40×23×25
+ *   - 4 pares, o dos o más Timberland                   → Caja cuatro pares 50×40×20
  *   - 5 pares o más                                     → Caja grande 52×41×32
  *   - Neoprene, ropa de nieve, parka                    → Bolsa zapas 30×21×12
  *   - Gorra(s), sin zapatillas                          → Caja gorra 20×20×20
@@ -93,7 +95,8 @@ export function choosePackage(items: PackageItem[]): PackageSize | null {
 
   if (manual > 0) return null;
   if (shoes >= 5) return PACKAGES.CAJA_GRANDE;
-  if (shoes >= 3) return PACKAGES.CAJA_CUATRO_PARES;
+  if (shoes >= 4) return PACKAGES.CAJA_CUATRO_PARES;
+  if (shoes === 3) return timberlandPairs >= 2 ? PACKAGES.CAJA_CUATRO_PARES : PACKAGES.CAJA_TRES_PARES;
   if (shoes === 2) return timberlandPairs >= 2 ? PACKAGES.CAJA_CUATRO_PARES : PACKAGES.CAJA_DOS_PARES;
   if (shoes === 1 || bulky > 0) return PACKAGES.BOLSA_ZAPAS;
   if (caps > 0) return PACKAGES.CAJA_GORRA;

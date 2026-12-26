@@ -212,6 +212,10 @@ export async function POST(request: Request) {
             if (provinceCode) {
               const allAgencies = await getAgencies(provinceCode);
               closestAgencies = findClosestAgencies(allAgencies, destination.postal_code, 3);
+            } else {
+              console.warn(
+                `[Rates] Provincia no reconocida: "${destination.province}" (CP ${destination.postal_code}); sin retiro en sucursal`
+              );
             }
           } catch (err) {
             console.warn("[Rates] Failed to fetch agencies for branch info:", err);
@@ -249,16 +253,10 @@ export async function POST(request: Request) {
                 description: timeDesc,
               });
             }
-          } else {
-            // No agencies found: generic branch rate
-            rates.push({
-              service_name: `SUCURSAL CORREO ARGENTINO`,
-              service_code: `correo-argentino-sucursal`,
-              total_price: priceInCents,
-              currency: currency || "ARS",
-              description: timeDesc,
-            });
           }
+          // Si no se encontraron sucursales cercanas, no se ofrece retiro en
+          // sucursal: un retiro sin sucursal elegida no se puede despachar.
+          // Queda solo el envío a domicilio.
         }
       } catch (error) {
         console.error(

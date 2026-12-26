@@ -157,12 +157,8 @@ export function getFixedRates(
       price: homeRate.price,
       deliveryDays: homeRate.deliveryDays,
     },
-    {
-      service: "SUCURSAL CORREO ARGENTINO",
-      serviceCode: "correo-argentino-sucursal",
-      price: Math.round(homeRate.price * 0.75), // 25% cheaper for branch pickup
-      deliveryDays: homeRate.deliveryDays,
-    },
+    // Sin retiro en sucursal: sin MiCorreo no se sabe qué sucursal es, y un
+    // retiro sin sucursal elegida no se puede despachar.
   ];
 
   return rates;

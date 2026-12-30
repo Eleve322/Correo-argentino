@@ -56,20 +56,52 @@ function getProvinceCode(province: string): string | null {
   return PROVINCE_CODE_MAP[province.toLowerCase().trim()] || null;
 }
 
+function normalizePlace(text: string): string {
+  return (text || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, " ")
+    .trim();
+}
+
+/** Distancia aproximada en km entre dos coordenadas. */
+function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(h));
+}
+
+function agencyCoords(a: MiCorreoAgency): { lat: number; lng: number } | null {
+  const lat = parseFloat(a.location?.latitude ?? "");
+  const lng = parseFloat(a.location?.longitude ?? "");
+  return Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0) ? { lat, lng } : null;
+}
+
 /**
- * Find the N closest agencies to a given postal code.
- * Strategy: score each by postal code prefix match length, sort descending.
+ * Las N sucursales más cercanas al cliente, de la más cercana a la más lejana.
+ *
+ * 1. "Ancla": las sucursales de la misma localidad del cliente, o si no hay,
+ *    las que tienen exactamente su código postal (o el mayor parecido).
+ * 2. Primero van las del ancla (las de su mismo código postal antes); después,
+ *    el resto ordenado por distancia real (coordenadas de MiCorreo) al centro
+ *    del ancla.
+ * Si no hay coordenadas, se ordena solo por parecido del código postal.
  */
 function findClosestAgencies(
   agencies: MiCorreoAgency[],
   destinationPostalCode: string,
-  count: number = 3
+  count: number = 3,
+  destinationCity: string = ""
 ): MiCorreoAgency[] {
   if (!agencies.length) return [];
 
   const destZip = destinationPostalCode.replace(/\D/g, "");
+  const destCity = normalizePlace(destinationCity);
 
-  // Score each agency by how many leading digits match
   const scored = agencies
     .filter((a) => a.status === "ACTIVE")
     .map((a) => {
@@ -79,9 +111,36 @@ function findClosestAgencies(
         if (destZip[i] === agencyZip[i]) matchLen++;
         else break;
       }
-      return { agency: a, matchLen };
-    })
-    .sort((a, b) => b.matchLen - a.matchLen);
+      const locality = normalizePlace(a.location?.address?.locality || "");
+      const sameCity = destCity !== "" && (locality === destCity || normalizePlace(a.name).startsWith(destCity));
+      return { agency: a, matchLen, sameCity, coords: agencyCoords(a), dist: Infinity };
+    });
+  if (!scored.length) return [];
+
+  const bestMatch = Math.max(...scored.map((s) => s.matchLen));
+  const anchor = scored.some((s) => s.sameCity)
+    ? scored.filter((s) => s.sameCity)
+    : scored.filter((s) => s.matchLen === bestMatch && bestMatch > 0);
+  const anchorCoords = anchor.map((s) => s.coords).filter((c): c is { lat: number; lng: number } => !!c);
+
+  if (anchorCoords.length > 0) {
+    const center = {
+      lat: anchorCoords.reduce((t, c) => t + c.lat, 0) / anchorCoords.length,
+      lng: anchorCoords.reduce((t, c) => t + c.lng, 0) / anchorCoords.length,
+    };
+    for (const s of scored) s.dist = s.coords ? distanceKm(center, s.coords) : Infinity;
+    const inAnchor = new Set(anchor);
+    scored.sort((x, y) => {
+      const ax = inAnchor.has(x);
+      const ay = inAnchor.has(y);
+      if (ax !== ay) return ax ? -1 : 1;
+      // Dentro de la misma localidad, primero las de su mismo código postal
+      if (ax && ay && x.matchLen !== y.matchLen) return y.matchLen - x.matchLen;
+      return x.dist - y.dist;
+    });
+  } else {
+    scored.sort((x, y) => Number(y.sameCity) - Number(x.sameCity) || y.matchLen - x.matchLen);
+  }
 
   return scored.slice(0, count).map((s) => s.agency);
 }
@@ -211,7 +270,12 @@ export async function POST(request: Request) {
             const provinceCode = getProvinceCode(destination.province || "");
             if (provinceCode) {
               const allAgencies = await getAgencies(provinceCode);
-              closestAgencies = findClosestAgencies(allAgencies, destination.postal_code, 3);
+              closestAgencies = findClosestAgencies(
+                allAgencies,
+                destination.postal_code,
+                3,
+                destination.city || ""
+              );
             } else {
               console.warn(
                 `[Rates] Provincia no reconocida: "${destination.province}" (CP ${destination.postal_code}); sin retiro en sucursal`
@@ -244,11 +308,14 @@ export async function POST(request: Request) {
             });
           } else if (closestAgencies.length > 0) {
             // Branch pickup: one rate per closest agency
-            for (const agency of closestAgencies) {
+            // Shopify ordena las opciones por precio y, si empatan, por nombre
+            // (así Carcarañá quedaba antes que Roldán). Se suma 1 centavo por
+            // puesto para que la más cercana salga primera y preseleccionada.
+            for (const [index, agency] of closestAgencies.entries()) {
               rates.push({
                 service_name: agencyLabel(agency),
                 service_code: `correo-argentino-sucursal-${agency.code}`,
-                total_price: priceInCents,
+                total_price: priceInCents + index,
                 currency: currency || "ARS",
                 description: timeDesc,
               });
